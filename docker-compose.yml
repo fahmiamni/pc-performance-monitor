@@ -1,0 +1,25 @@
+services:
+  perfmonitor:
+    build: .
+    container_name: perf-monitor
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      SAMPLE_INTERVAL: "5"        # seconds between samples
+      METRICS_MODE: "internal"    # internal = sample inside container | agent = receive from host_agent.py
+      METRICS_DB: /data/metrics.db
+    volumes:
+      - perfmon-data:/data        # named volume = safe place for SQLite (Windows bind mounts can break DB locking)
+      - type: bind                # real Windows drive stats; change source if your Windows is on another drive
+        source: C:\
+        target: /host/c
+        read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  perfmon-data:

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Performance Monitor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <h1>Performance Monitor</h1>
+    </div>
+    <div class="meta">
+      <span id="statusPill" class="pill idle"><span class="dot"></span><span id="statusText">Idle</span></span>
+      <span id="metaText" class="muted">connecting...</span>
+    </div>
+    <div class="slicer">
+      <label for="scopeSelect" id="slicerLabel">Data range</label>
+      <select id="scopeSelect">
+        <option value="all">All recordings (incl. current)</option>
+        <option value="current" selected>Current recording only</option>
+      </select>
+    </div>
+  </header>
+
+  <main>
+    <section class="cards">
+      <div class="card">
+        <div class="card-label">CPU</div>
+        <div class="card-value" id="cardCpu">--</div>
+        <div class="card-sub" id="cardCpuSub">--</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Memory</div>
+        <div class="card-value" id="cardMem">--</div>
+        <div class="card-sub" id="cardMemSub">--</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Disk space</div>
+        <div class="card-value" id="cardDisk">--</div>
+        <div class="card-sub" id="cardDiskSub">--</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Network</div>
+        <div class="card-value" id="cardNet">--</div>
+        <div class="card-sub" id="cardNetSub">--</div>
+      </div>
+    </section>
+
+    <div id="sessionStrip" class="strip muted">--</div>
+
+    <section class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">CPU usage (%)</div>
+        <div class="chart-holder"><canvas id="chartCpu"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Memory + Swap (%)</div>
+        <div class="chart-holder"><canvas id="chartMem"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Disk I/O (bytes/s)</div>
+        <div class="chart-holder"><canvas id="chartDiskIo"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Network (bytes/s)</div>
+        <div class="chart-holder"><canvas id="chartNet"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Disk space used (%)</div>
+        <div class="chart-holder"><canvas id="chartDiskSpace"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Top processes (live)</div>
+        <div class="chart-holder table-holder"><div id="topProcs"></div></div>
+      </div>
+    </section>
+
+    <div id="notice" class="notice hidden"></div>
+  </main>
+
+  <footer class="muted" id="footer">--</footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
