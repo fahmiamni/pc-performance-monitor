@@ -48,9 +48,12 @@ def collect_top_processes(limit=8):
     out = []
     for p in psutil.process_iter(["pid", "name", "memory_percent"]):
         try:
+            name = p.info["name"] or "unknown"
+            if name == "System Idle Process":
+                continue
             out.append({
                 "pid": p.info["pid"],
-                "name": p.info["name"] or "unknown",
+                "name": name,
                 "cpu": p.cpu_percent(None),
                 "mem": p.info["memory_percent"] or 0.0,
             })

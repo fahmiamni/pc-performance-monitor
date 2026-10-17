@@ -7,7 +7,7 @@ services:
       - "8000:8000"
     environment:
       SAMPLE_INTERVAL: "5"        # seconds between samples
-      METRICS_MODE: "internal"    # internal = sample inside container | agent = receive from host_agent.py
+      METRICS_MODE: "agent"       # agent = receive true host metrics from host_agent.py (needs LHM for sensors) | internal = sample inside container (no temps/fans)
       METRICS_DB: /data/metrics.db
     volumes:
       - perfmon-data:/data        # named volume = safe place for SQLite (Windows bind mounts can break DB locking)

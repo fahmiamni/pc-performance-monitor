@@ -125,6 +125,17 @@ main { padding: 20px 24px 8px; max-width: 1500px; margin: 0 auto; }
 }
 .chart-title { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .chart-holder { position: relative; height: 240px; }
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+  padding: 0 24px;
+}
 
 .table-holder { overflow-y: auto; }
 #topProcs table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

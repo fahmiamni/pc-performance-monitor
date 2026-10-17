@@ -122,7 +122,7 @@ function makeChart(canvasId, datasets, yMax, yTickFmt) {
   });
 }
 
-let chartCpu, chartMem, chartDiskIo, chartNet, chartDiskSpace;
+let chartCpu, chartMem, chartDiskIo, chartNet, chartDiskSpace, chartTemps, chartFans, chartPowers;
 
 function initCharts() {
   const base = { borderWidth: 2, pointRadius: 0, tension: 0.25 };
@@ -142,6 +142,77 @@ function initCharts() {
   chartDiskSpace = makeChart("chartDiskSpace", [
     { ...base, label: "Used", borderColor: COLORS.disk, backgroundColor: COLORS.disk, data: [] },
   ], 100, (v) => `${v.toFixed(0)}%`);
+  chartTemps = makeChart("chartTemps", [], null, (v) => `${v.toFixed(0)}°C`);
+  chartPowers = makeChart("chartPowers", [], null, (v) => `${v.toFixed(1)} W`);
+  chartFans = makeChart("chartFans", [], null, (v) => `${v.toFixed(0)} RPM`);
+}
+
+const TEMPS_JUNK = /distance to|warning|critical|core #\d/i;
+const TEMPS_PRIORITY = ["CPU Package", "CPU Core Max", "CPU Core Average", "GPU Core", "GPU Hot Spot", "NVMe", "Board"];
+const POWERS_PRIORITY = ["CPU Package", "GPU Package", "GPU Power", "Battery"];
+
+function dictKeys(points, picker, junkFilter, priority, cap) {
+  const counts = new Map();
+  const nonZero = new Map();
+  for (const p of points) {
+    const d = picker(p);
+    if (!d) continue;
+    for (const k of Object.keys(d)) {
+      counts.set(k, (counts.get(k) || 0) + 1);
+      if (d[k] !== 0) nonZero.set(k, true);
+    }
+  }
+  let keys = [...counts.keys()].filter((k) => nonZero.has(k));
+  if (junkFilter) keys = keys.filter((k) => !junkFilter.test(k));
+  const pri = (k) => {
+    const i = priority.findIndex((p) => k === p || k.startsWith(p));
+    return i === -1 ? priority.length : i;
+  };
+  keys.sort((a, b) => pri(a) - pri(b) || a.localeCompare(b));
+  return keys.slice(0, cap);
+}
+
+function updateDictChart(chart, points, picker, junkFilter, priority, cap = 8) {
+  const keys = dictKeys(points, picker, junkFilter, priority, cap);
+  const holder = chart.canvas.closest(".chart-holder");
+  let emptyEl = holder.querySelector(".chart-empty");
+  if (keys.length === 0) {
+    if (!emptyEl) {
+      emptyEl = document.createElement("div");
+      emptyEl.className = "chart-empty";
+      holder.appendChild(emptyEl);
+    }
+    emptyEl.textContent = chart === chartFans
+      ? "No fan sensors detected on this hardware - see README limitations."
+      : "No sensor data recorded yet.";
+    chart.canvas.style.display = "none";
+    return;
+  }
+  if (emptyEl) emptyEl.remove();
+  chart.canvas.style.display = "";
+  const sig = keys.join("|");
+  if (chart.$sig !== sig) {
+    chart.$sig = sig;
+    chart.data.datasets = keys.map((k, i) => ({
+      label: k,
+      borderColor: CORE_COLORS[i % CORE_COLORS.length],
+      backgroundColor: "transparent",
+      borderWidth: 1.6,
+      pointRadius: 0,
+      tension: 0.25,
+      parsing: false,
+      spanGaps: false,
+      data: [],
+    }));
+  }
+  chart.data.datasets.forEach((ds, i) => {
+    const key = keys[i];
+    ds.data = buildSeries(points, (p) => {
+      const d = picker(p);
+      return d ? d[key] : null;
+    });
+  });
+  chart.options.plugins.legend.display = true;
 }
 
 function updateCpuDatasets(points) {
@@ -178,19 +249,46 @@ function updateCpuDatasets(points) {
   chartCpu.update("none");
 }
 
+function setXRange(chart, points) {
+  const opts = chart.options.scales.x;
+  if (!points.length) {
+    delete opts.min;
+    delete opts.max;
+    return;
+  }
+  const t0 = points[0].ts * 1000;
+  const t1 = points[points.length - 1].ts * 1000;
+  const pad = Math.max(30000, (t1 - t0) * 0.04);
+  opts.min = t0 - pad;
+  opts.max = t1 + pad;
+}
+
+function setDotVisibility(charts, points) {
+  const r = points.length <= 2 ? 2.5 : 0;
+  for (const chart of charts) {
+    chart.data.datasets.forEach((ds) => { ds.pointRadius = r; });
+  }
+}
+
 function updateCharts(points) {
+  const allCharts = [chartCpu, chartMem, chartDiskIo, chartNet, chartDiskSpace, chartTemps, chartPowers, chartFans];
+  setDotVisibility(allCharts, points);
   updateCpuDatasets(points);
   chartMem.data.datasets[0].data = buildSeries(points, (p) => p.mem_percent);
   chartMem.data.datasets[1].data = buildSeries(points, (p) => p.swap_percent);
-  chartMem.update("none");
   chartDiskIo.data.datasets[0].data = buildSeries(points, (p) => p.disk_read);
   chartDiskIo.data.datasets[1].data = buildSeries(points, (p) => p.disk_write);
-  chartDiskIo.update("none");
   chartNet.data.datasets[0].data = buildSeries(points, (p) => p.net_recv);
   chartNet.data.datasets[1].data = buildSeries(points, (p) => p.net_sent);
-  chartNet.update("none");
   chartDiskSpace.data.datasets[0].data = buildSeries(points, (p) => p.disk_percent);
-  chartDiskSpace.update("none");
+  updateDictChart(chartTemps, points, (p) => p.temps, TEMPS_JUNK, TEMPS_PRIORITY);
+  updateDictChart(chartPowers, points, (p) => p.powers, null, POWERS_PRIORITY);
+  updateDictChart(chartFans, points, (p) => p.fans, null, [], 8);
+  for (const c of allCharts) {
+    if (c.canvas.style.display === "none") continue;
+    setXRange(c, points);
+    c.update("none");
+  }
 }
 
 function renderStatus(status, data) {
@@ -210,7 +308,11 @@ function renderStatus(status, data) {
 
   const s = status.sample;
   document.getElementById("cardCpu").textContent = fmtPct(s ? s.cpu : null);
-  document.getElementById("cardCpuSub").textContent = s ? `${(s.cpu_cores || []).length} cores · swap ${fmtPct(s.swap_percent)}` : "--";
+  const cpuParts = [];
+  if (s && s.cpu_temp != null) cpuParts.push(`temp ${s.cpu_temp.toFixed(0)}°C`);
+  if (s && s.gpu_temp != null) cpuParts.push(`gpu ${s.gpu_temp.toFixed(0)}°C`);
+  if (s) cpuParts.push(`${(s.cpu_cores || []).length} cores · swap ${fmtPct(s.swap_percent)}`);
+  document.getElementById("cardCpuSub").textContent = s ? cpuParts.join(" · ") : "--";
   document.getElementById("cardMem").textContent = fmtPct(s ? s.mem_percent : null);
   document.getElementById("cardMemSub").textContent = s ? `${fmtBytes(s.mem_used)} / ${fmtBytes(s.mem_total)}` : "--";
   document.getElementById("cardDisk").textContent = fmtPct(s ? s.disk_percent : null);
@@ -227,11 +329,23 @@ function renderStatus(status, data) {
   }
 
   renderTopProcs(status);
+  renderSensorNotice(status);
 
   const footer = document.getElementById("footer");
   const counter = data.points.length;
   const scopeName = state.scope === "all" ? "All recordings" : state.scope === "current" ? "Current recording" : `Session #${state.sessionId}`;
   footer.textContent = `Showing: ${scopeName} — ${counter} point${counter === 1 ? "" : "s"} plotted (server downsamples to fit). Last updated ${new Date().toLocaleTimeString()}.`;
+}
+
+function renderSensorNotice(status) {
+  if (status.sensors_available) { hideNotice(); return; }
+  if (status.mode === "internal") {
+    showNotice("Temperatures, fans and power require host agent mode: set METRICS_MODE=agent in docker-compose.yml and run 'python host_agent.py' on this PC with LibreHardwareMonitor (admin) running.");
+  } else if (!status.recording) {
+    showNotice("Idle - start the host agent on this PC: 'python host_agent.py' (with LibreHardwareMonitor running as admin, HTTP server on 127.0.0.1:8085).");
+  } else {
+    showNotice("LibreHardwareMonitor not reachable - temperatures/fans/power charts are empty. Start LHM as admin with its HTTP server enabled on 127.0.0.1:8085.");
+  }
 }
 
 function renderTopProcs(status) {
@@ -305,7 +419,6 @@ async function tick() {
   try {
     const [status, data] = await Promise.all([API.status(), API.data(scopeQuery())]);
     state.interval = status.interval;
-    hideNotice();
     renderStatus(status, data);
     updateCharts(data.points);
     if (status.sessions_count !== state.sessionsCount) {

@@ -30,7 +30,10 @@ CREATE TABLE IF NOT EXISTS samples (
     disk_write REAL,
     net_sent REAL,
     net_recv REAL,
-    procs INTEGER
+    procs INTEGER,
+    temps TEXT,
+    fans TEXT,
+    powers TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_samples_session_ts ON samples(session_id, ts);
@@ -40,8 +43,10 @@ CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts);
 VALUE_COLUMNS = (
     "cpu", "cpu_cores", "mem_used", "mem_total", "mem_percent", "swap_percent",
     "disk_used", "disk_total", "disk_percent", "disk_read", "disk_write",
-    "net_sent", "net_recv", "procs",
+    "net_sent", "net_recv", "procs", "temps", "fans", "powers",
 )
+
+JSON_COLUMNS = ("cpu_cores", "temps", "fans", "powers")
 
 
 class Database:
@@ -52,7 +57,14 @@ class Database:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self):
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(samples)")}
+        for col in ("temps", "fans", "powers"):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE samples ADD COLUMN {col} TEXT")
 
     def _exec(self, sql, params=(), fetch=None):
         with self.lock:
@@ -114,7 +126,7 @@ class Database:
         vals = [session_id, time_now()]
         for col in VALUE_COLUMNS:
             v = metrics.get(col)
-            if col == "cpu_cores" and v is not None:
+            if col in JSON_COLUMNS and v is not None and not isinstance(v, str):
                 v = json.dumps(v)
             cols.append(col)
             vals.append(v)

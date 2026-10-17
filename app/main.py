@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import time
@@ -61,7 +62,36 @@ class IngestBody(BaseModel):
     metrics: Dict[str, Any] = {}
 
 
+def _parse_json_dict(raw):
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def pick_temp(temps, candidates):
+    for c in candidates:
+        if c in temps:
+            return temps[c]
+    return None
+
+
+def derive_temps(temps):
+    if not temps:
+        return None, None
+    cpu_temp = pick_temp(temps, ["CPU Package", "CPU Core Max", "CPU Core Average"])
+    gpu_temp = pick_temp(temps, ["GPU Core", "GPU Hot Spot"])
+    return cpu_temp, gpu_temp
+
+
 def clean_point(row):
+    temps = _parse_json_dict(row["temps"])
+    fans = _parse_json_dict(row["fans"])
+    powers = _parse_json_dict(row["powers"])
+    cpu_temp, gpu_temp = derive_temps(temps)
     point = {
         "ts": round(row["ts"], 3),
         "cpu": round(row["cpu"], 2) if row["cpu"] is not None else None,
@@ -78,16 +108,51 @@ def clean_point(row):
         "net_sent": round(row["net_sent"], 1) if row["net_sent"] is not None else None,
         "net_recv": round(row["net_recv"], 1) if row["net_recv"] is not None else None,
         "procs": row["procs"],
+        "temps": temps,
+        "fans": fans,
+        "powers": powers,
+        "cpu_temp": cpu_temp,
+        "gpu_temp": gpu_temp,
     }
     raw_cores = row["cpu_cores"]
     if raw_cores:
-        import json
         try:
             cores = json.loads(raw_cores)
             if isinstance(cores, list):
                 point["cpu_cores"] = [round(c, 2) for c in cores]
         except Exception:
             pass
+    return point
+
+
+def normalize_sample(metrics, ts):
+    point = {
+        "ts": round(ts, 3),
+        "cpu": metrics.get("cpu"),
+        "cpu_cores": metrics.get("cpu_cores"),
+        "mem_used": metrics.get("mem_used"),
+        "mem_total": metrics.get("mem_total"),
+        "mem_percent": metrics.get("mem_percent"),
+        "swap_percent": metrics.get("swap_percent"),
+        "disk_used": metrics.get("disk_used"),
+        "disk_total": metrics.get("disk_total"),
+        "disk_percent": metrics.get("disk_percent"),
+        "disk_read": metrics.get("disk_read"),
+        "disk_write": metrics.get("disk_write"),
+        "net_sent": metrics.get("net_sent"),
+        "net_recv": metrics.get("net_recv"),
+        "procs": metrics.get("procs"),
+        "temps": metrics.get("temps"),
+        "fans": metrics.get("fans"),
+        "powers": metrics.get("powers"),
+        "cpu_temp": metrics.get("cpu_temp"),
+        "gpu_temp": metrics.get("gpu_temp"),
+    }
+    cpu_temp, gpu_temp = derive_temps(point["temps"])
+    if point["cpu_temp"] is None:
+        point["cpu_temp"] = cpu_temp
+    if point["gpu_temp"] is None:
+        point["gpu_temp"] = gpu_temp
     return point
 
 
@@ -119,8 +184,7 @@ def api_status():
             entry = LIVE[best_key]
             snap = dict(entry["snapshot"])
             top_processes = snap.pop("top_processes", None)
-            snap["ts"] = entry["ts"]
-            sample = snap
+            sample = normalize_sample(snap, entry["ts"])
             source = best_key
     if sample is None and db is not None:
         row = db.latest_sample()
@@ -147,6 +211,7 @@ def api_status():
         "disk_target": disk_target,
         "recording": recording,
         "sample_source": source,
+        "sensors_available": bool(sample and sample.get("temps")),
         "current_session": serialize_session(current) if current is not None else None,
         "sessions_count": sessions_count,
         "sample": sample,
