@@ -98,7 +98,8 @@ host_agent.py      Optional native host agent -> POST /api/ingest
 
 ## Notes & limitations
 
-- **Fan RPM**: many laptops — including ASUS TUF models like the FX506HM — keep fan speeds in an embedded controller that LHM cannot read, so the Fans chart may stay empty on this hardware. CPU/GPU/NVMe temperatures and power draw work normally.
+- **Fan RPM**: many laptops (e.g. some ASUS TUF gaming models) keep fan speeds in an embedded controller that LHM cannot read, so the Fans chart may stay empty on such hardware. CPU/GPU/NVMe temperatures and power draw work normally.
+- **No authentication**: the API (including `POST /api/ingest`) has no auth by design — it is meant for localhost/LAN use. Don't expose port 8000 directly to the internet.
 - Sensor history only starts once LHM is actually running; earlier samples just have NULL sensor fields (charts skip them).
 - LHM needs elevation every session; some locked-down OEM firmware blocks sensor access entirely.
 - In `internal` mode, temps/fans/power are never available (container sees the WSL2 VM, which hides host sensors).
